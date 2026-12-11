@@ -35,6 +35,7 @@ const ENV_SERVER_IP: &str = "IP";
 const ENV_SERVER_PORT: &str = "PORT";
 const ENV_API_KEY: &str = "API_KEY";
 const ENV_LOG_LEVEL: &str = "RUST_LOG";
+const ENV_BASE_PATH: &str ="BASE_PATH";
 
 #[derive(Debug, thiserror::Error)]
 enum AppError {
@@ -211,6 +212,11 @@ async fn main() -> anyhow::Result<()> {
     let api_key = std::env::var(ENV_API_KEY)
         .ok()
         .filter(|key| !key.is_empty());
+    let base_path = std::env::var(ENV_BASE_PATH)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.trim_end_matches('/').to_string());
+
 
     info!("Loading translation models from {}", models_dir.display());
     let inference = inference::InferenceEngine::load(&models_dir, num_workers)
@@ -243,7 +249,7 @@ async fn main() -> anyhow::Result<()> {
             auth_middleware,
         ));
 
-    let app = Router::new()
+    let inner = Router::new()
         .route(
             "/health",
             get(async || {
@@ -256,6 +262,12 @@ async fn main() -> anyhow::Result<()> {
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(app_state);
+
+    let app = if let Some(p) = base_path {
+        Router::new().nest(&p, inner)
+    } else {
+        inner
+    };
 
     info!(
         "Starting server on {} (IP: {}, Port: {})",
